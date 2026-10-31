@@ -10,6 +10,8 @@
 
 #ifdef VMTRACEENABLE
 #include "vmtrace.h"
+
+struct vm_event kernelvme = {0};
 #endif
 
 /*
@@ -25,14 +27,26 @@ extern char trampoline[]; // trampoline.S
 pagetable_t
 kvmmake(void)
 {
+  // printk("kvmmake kernelvme:");
+  // vmtrace_printeventk(&kernelvme);
+
   pagetable_t kpgtbl;
 
   kpgtbl = (pagetable_t)kalloc();
   memset(kpgtbl, 0, PGSIZE);
 
+  #ifdef VMTRACEENABLE
+  kernelvme.pid = -1;
+  int cause_pushed = 0;
+  cause_pushed = vmtrace_pushcause(&kernelvme, KVMMAKE);
+  #endif
+
   // uart registers
   kvmmap(kpgtbl, UART0, UART0, PGSIZE, PTE_R | PTE_W);
   kvmmap(kpgtbl, UART1, UART1, PGSIZE, PTE_R | PTE_W);
+
+  //printk("kvmmake kernelvme 2:");
+  //vmtrace_printeventk(&kernelvme);
 
   // virtio mmio disk interface
   kvmmap(kpgtbl, VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
@@ -51,8 +65,16 @@ kvmmake(void)
   // the highest virtual address in the kernel.
   kvmmap(kpgtbl, TRAMPOLINE, (uint64)trampoline, PGSIZE, PTE_R | PTE_X);
 
+  //printk("kvmmake kernelvme before mapkstacks:");
+  vmtrace_printeventk(&kernelvme);
+
   // allocate and map a kernel stack for each process.
   proc_mapstacks(kpgtbl);
+
+  #ifdef VMTRACEENABLE
+  if (cause_pushed)
+    vmtrace_popcause(&kernelvme);
+  #endif
 
   return kpgtbl;
 }
@@ -63,8 +85,18 @@ kvmmake(void)
 void
 kvmmap(pagetable_t kpgtbl, uint64 va, uint64 pa, uint64 sz, int perm)
 {
+  #ifdef VMTRACEENABLE
+  int cause_pushed = 0;
+  cause_pushed = vmtrace_pushcause(&kernelvme, KVMMAP);
+  #endif
+
   if (mappages(kpgtbl, va, sz, pa, perm) != 0)
     panic("kvmmap");
+
+  #ifdef VMTRACEENABLE
+  if (cause_pushed)
+    vmtrace_popcause(&kernelvme);
+  #endif
 }
 
 // Initialize the kernel_pagetable, shared by all CPUs.
@@ -154,46 +186,6 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
   uint64 a, last;
   pte_t *pte;
 
-  #ifdef VMTRACEENABLE
-  struct proc *p = myproc();
-  int cause_pushed = 0;
-  if (p)
-    cause_pushed = vmtrace_pushcause(&p->current_event, MAPPAGES);
-
-  if (p && !p->current_event.valid) {
-    p->current_event.timestamp = r_time();
-    p->current_event.range_start = va;
-    p->current_event.range_end = va + size;
-    p->current_event.valid = 1;
-  } else if (p && p->current_event.valid) {
-    //printk("CE: (%lx, %lx) NewE: (%lx, %lx)\n", p->current_event.range_start, p->current_event.range_end, va, va + size);
-    if (p->current_event.range_end == va) { // merge
-      printk("merging events: (%lx, %lx) + (%lx, %lx) -> (%lx, %lx)\n", p->current_event.range_start, p->current_event.range_end, va, va+size, p->current_event.range_start, va+size);
-      p->current_event.range_end = va + size;
-    } else { // merge impossible
-      printk("sending event:");
-      vmtrace_printeventk(&p->current_event);
-
-      // the mappages can be called with a lock held
-      // on some process (allocproc -> proc_pagetable -> mappages). the pushevent function calls
-      // wakeup, which acquires the lock on every process.
-      // because of this, a double acquire happens and
-      // the kernel crashes. to prevent this, the wakeup is disabled
-      // for certain event causes (namely, FORK).
-      if (vmtrace_causestackcontains(&p->current_event, FORK)) { // stop merging and send the event
-        vmtrace_pushevent(&p->current_event, 0);
-      } else {
-        vmtrace_pushevent(&p->current_event, 1);
-      } 
-
-      p->current_event.timestamp = r_time();
-      p->current_event.range_start = va;
-      p->current_event.range_end = va + size;
-      p->current_event.valid = 1;
-    }
-  }
-  #endif
-
   if ((va % PGSIZE) != 0)
     panic("mappages: va not aligned");
 
@@ -203,15 +195,30 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
   if (size == 0)
     panic("mappages: size");
 
+  #ifdef VMTRACEENABLE
+  struct proc *p = myproc();
+  int cause_pushed = 0;
+  struct vm_event *e = 0;
+
+  if (p) {
+    e = &p->current_event;
+  } else { // myproc is null, so we're initializing the kernel
+    e = &kernelvme;
+  }
+
+  cause_pushed = vmtrace_pushcause(e, MAPPAGES);
+  vmtrace_mergeorsend(e, va, va + size);
+  #endif
+
   a = va;
   last = va + size - PGSIZE;
   for (;;) {
     if ((pte = walk(pagetable, a, 1)) == 0) {
       
       #ifdef VMTRACEENABLE
-      p->current_event.error = 1;
       if (cause_pushed)
-        vmtrace_popcause(&p->current_event);
+        vmtrace_popcause(e);
+      e->error = 1;
       #endif
 
       return -1;
@@ -227,7 +234,7 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
 
   #ifdef VMTRACEENABLE
   if (cause_pushed)
-    vmtrace_popcause(&p->current_event);
+    vmtrace_popcause(e);
   #endif
   return 0;
 }

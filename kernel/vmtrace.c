@@ -62,7 +62,7 @@ void vmtrace_printeventk(struct vm_event* e)
   char cause_string[96];
   int cause_string_idx = 0;
 
-  printk("\n--vm_event--\ntstamp:%lu\nrange_start:0x%lx\nrange_end:0x%lx\npid:%d\n", e->timestamp, e->range_start, e->range_end, e->pid);
+  printk("\n--vm_event--\ntstamp:%lu\nrange_start:\t0x%lx\nrange_end:\t0x%lx\npid:%d\n", e->timestamp, e->range_start, e->range_end, e->pid);
 
   for (uint8 i = 0; i < e->cause_sp; i++)
   {
@@ -102,6 +102,18 @@ void vmtrace_printeventk(struct vm_event* e)
       break;
     case MAPPAGES:
       strncpy(&cause_string[cause_string_idx], "MAPPAGES", 8);
+      cause_string_idx += 8;
+      break;
+    case KVMMAKE:
+      strncpy(&cause_string[cause_string_idx], "KVMMAKE", 7);
+      cause_string_idx += 8;
+      break;
+    case KVMMAP:
+      strncpy(&cause_string[cause_string_idx], "KVMMAP", 6);
+      cause_string_idx += 8;
+      break;
+    case MAPKSTACKS:
+      strncpy(&cause_string[cause_string_idx], "MAPKSTACKS", 10);
       cause_string_idx += 8;
       break;
     default:
@@ -169,37 +181,6 @@ int vmtrace_pushevent(struct vm_event* e, int wkup)
   return 0;
 }
 
-// void vmtrace_alloc(int pid, uint64 start, uint64 end, uint8 cause, int wkup)
-// {
-//   #ifndef VMTRACEENABLE
-//   return;
-//   #endif
-
-//   struct vm_event e;
-//   e.cause = cause; // VME_ALLOC
-//   e.pid = pid;
-//   e.range_start = start;
-//   e.range_end = end;
-
-//   vmtrace_pushevent(&e, wkup);
-// }
-// void vmtrace_dealloc(int pid, uint64 start, uint64 end, uint8 cause, int wkup)
-// {
-//   #ifndef VMTRACEENABLE
-//   return;
-//   #endif
-
-//   struct vm_event e;
-//   e.cause = cause;
-//   e.pid = pid & 0x80000000;
-//   e.range_start = start;
-//   e.range_end = end;
-
-//   vmtrace_pushevent(&e, wkup);
-// }
-
-// return 0 if successfull -1 if stack full
-
 int vmtrace_causestackempty(struct vm_event* e)
 {
   return e->cause_sp == 0;
@@ -248,4 +229,44 @@ int vmtrace_causestackcontains(struct vm_event *e, uint8 cause)
   }
   
   return 0;
+}
+
+void vmtrace_vmeinit(struct vm_event *e, uint64 range_start, uint64 range_end)
+{
+  e->timestamp = r_time();
+  e->range_start = range_start;
+  e->range_end = range_end;
+  e->valid = 1;
+}
+
+extern struct vm_event kernelvme;
+
+void vmtrace_mergeorsend(struct vm_event *current_event, uint64 new_range_start, uint64 new_range_end)
+{
+  if (!current_event->valid) {
+    vmtrace_vmeinit(current_event, new_range_start, new_range_end);
+  } else if (current_event->valid) {
+      if (current_event->range_end == new_range_start) { // merge
+        current_event->range_end = new_range_end;
+      } else { // merge impossible
+      if (&kernelvme == current_event) {
+        printk("sending event:");
+        vmtrace_printeventk(current_event);
+      }
+
+      // the mappages can be called with a lock held
+      // on some process (allocproc -> proc_pagetable -> mappages). the pushevent function calls
+      // wakeup, which acquires the lock on every process.
+      // because of this, a double acquire happens and
+      // the kernel crashes. to prevent this, the wakeup is disabled
+      // for certain event causes (namely, FORK).
+      if (vmtrace_causestackcontains(current_event, FORK)) { // stop merging and send the event
+        vmtrace_pushevent(current_event, 0);
+      } else {
+        vmtrace_pushevent(current_event, 1);
+      } 
+
+      vmtrace_vmeinit(current_event, new_range_start, new_range_end);
+    }
+  }
 }

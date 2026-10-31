@@ -11,3 +11,5 @@ uint8       vmtrace_popcause(struct vm_event* e);
 uint8       vmtrace_peekcause(struct vm_event* e);
 int         vmtrace_causestackempty(struct vm_event* e);
 int         vmtrace_causestackcontains(struct vm_event *e, uint8 cause);
+void        vmtrace_vmeinit(struct vm_event *e, uint64 range_start, uint64 range_end);
+void         vmtrace_mergeorsend(struct vm_event *current_event, uint64 new_range_start, uint64 new_range_end);

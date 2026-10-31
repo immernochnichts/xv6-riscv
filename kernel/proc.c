@@ -21,6 +21,8 @@ static void freeproc(struct proc *p);
 
 extern char trampoline[]; // trampoline.S
 
+extern struct vm_event kernelvme;
+
 // helps ensure that wakeups of wait()ing
 // parents are not lost. helps obey the
 // memory model when using p->parent.
@@ -33,6 +35,11 @@ struct spinlock wait_lock;
 void
 proc_mapstacks(pagetable_t kpgtbl)
 {
+  #ifdef VMTRACEENABLE
+  int cause_pushed = 0;
+  cause_pushed = vmtrace_pushcause(&kernelvme, MAPKSTACKS);
+  #endif
+
   struct proc *p;
 
   for (p = proc; p < &proc[NPROC]; p++) {
@@ -42,6 +49,11 @@ proc_mapstacks(pagetable_t kpgtbl)
     uint64 va = KSTACK((int)(p - proc));
     kvmmap(kpgtbl, va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
   }
+
+  #ifdef VMTRACEENABLE
+  if (cause_pushed)
+    vmtrace_popcause(&kernelvme);
+  #endif
 }
 
 // initialize the proc table.
@@ -211,7 +223,8 @@ proc_pagetable(struct proc *p)
     #ifdef VMTRACEENABLE
     if (cause_pushed)
       vmtrace_popcause(&mp->current_event);
-    mp->current_event.error = 1;
+    if (mp)
+      mp->current_event.error = 1;
     #endif
     return 0;
   }
@@ -225,8 +238,9 @@ proc_pagetable(struct proc *p)
     uvmfree(pagetable, 0);
     #ifdef VMTRACEENABLE
     if (cause_pushed)
-      vmtrace_popcause(&p->current_event);
-    p->current_event.error = 1;
+      vmtrace_popcause(&mp->current_event);
+    if (mp)
+      mp->current_event.error = 1;
     #endif
     return 0;
   }
@@ -239,15 +253,16 @@ proc_pagetable(struct proc *p)
     uvmfree(pagetable, 0);
     #ifdef VMTRACEENABLE
     if (cause_pushed)
-      vmtrace_popcause(&p->current_event);
-    p->current_event.error = 1;
+      vmtrace_popcause(&mp->current_event);
+    if (mp)
+      mp->current_event.error = 1;
     #endif
     return 0;
   }
 
   #ifdef VMTRACEENABLE
   if (cause_pushed)
-    vmtrace_popcause(&p->current_event);
+    vmtrace_popcause(&mp->current_event);
   #endif
   return pagetable;
 }

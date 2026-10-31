@@ -16,6 +16,9 @@ main()
     printk("\n");
     printk("xv6 kernel is booting\n");
     printk("\n");
+    #ifdef VMTRACEENABLE
+    vmtraceinit();
+    #endif
     kinit();            // physical page allocator
     kvminit();          // create kernel page table
     kvminithart();      // turn on paging
@@ -29,9 +32,6 @@ main()
     fileinit();         // file table
     virtio_disk_init(); // emulated hard disk
     userinit();         // first user process
-    #ifdef VMTRACEENABLE
-    vmtraceinit();
-    #endif
 
     __atomic_store_n(&started, 1, __ATOMIC_RELEASE);
   } else {

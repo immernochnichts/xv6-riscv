@@ -11,7 +11,10 @@ enum vm_event_cause
     PROCINIT,
     ALLOCPROC,
     PROCPGTBL,
-    MAPPAGES
+    MAPPAGES,
+    KVMMAKE,
+    KVMMAP,
+    MAPKSTACKS
 };
 
 struct vm_event
