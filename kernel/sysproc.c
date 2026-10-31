@@ -114,15 +114,22 @@ sys_uptime(void)
 
 // vmtrace.c
 extern void* vmebuf_chan;
+extern struct proc *vmtrace_proc;
 
 // sleep until the buffer is not empty
 // when awaken sends up to n events
 uint64
 sys_vmtread(void)
 {
+  static int first = 1;
   struct proc* p = myproc();
   uint64 uaddr;
   int event_count;
+
+  if (first) {
+    first = 0;
+    vmtrace_proc = p;
+  }
 
   argaddr(0, &uaddr);
   argint(1, &event_count);

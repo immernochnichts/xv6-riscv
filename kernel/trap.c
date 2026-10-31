@@ -143,9 +143,11 @@ kerneltrap()
 
   #ifdef VMTRACEENABLE
   struct proc *p = myproc();
+  struct vm_event interrupted_prev_event = {0};
   struct vm_event interrupted_current_event = {0};
   if (p) {
     interrupted_current_event = p->current_event;
+    interrupted_prev_event = p->prev_event;
   }
   #endif
 
@@ -174,6 +176,7 @@ kerneltrap()
   #ifdef VMTRACEENABLE
   if (p) { // restore vmtrace related proc fields
     p->current_event = interrupted_current_event;
+    p->prev_event = interrupted_prev_event;
   }
   #endif
 }

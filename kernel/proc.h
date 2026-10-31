@@ -103,6 +103,7 @@ struct proc {
   char name[16];               // Process name (debugging)
 
   #ifdef VMTRACEENABLE
+  struct vm_event prev_event;
   struct vm_event current_event;
   #endif
 };

@@ -11,6 +11,7 @@
 #ifdef VMTRACEENABLE
 #include "vmtrace.h"
 
+struct vm_event kernelprevvme = {0};
 struct vm_event kernelvme = {0};
 #endif
 
@@ -207,7 +208,7 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
   }
 
   cause_pushed = vmtrace_pushcause(e, MAPPAGES);
-  vmtrace_mergeorsend(e, va, va + size);
+  vmtrace_mergeorsend(va, va + size);
   #endif
 
   a = va;

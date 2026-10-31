@@ -14,6 +14,7 @@
 static struct vm_event events[VMTBUFSZ];
 static struct ring_buf vmebuf;
 void* vmebuf_chan;
+struct proc *vmtrace_proc = 0;
 
 // override the write() syscall to go here on major device 2
 int
@@ -154,7 +155,7 @@ int vmtrace_popevent(struct vm_event* e)
 // send event to vmebuf
 // sets event's valid flag to 0
 // 0 on success, -1 on failure
-int vmtrace_pushevent(struct vm_event* e, int wkup)
+int vmtrace_pushevent(struct vm_event* e)
 {
   #ifndef VMTRACEENABLE
   return -1;
@@ -174,8 +175,17 @@ int vmtrace_pushevent(struct vm_event* e, int wkup)
   ring_buf_putevent(&vmebuf, e);
   release(&vmebuf.lock); // accidentally deleted this line so kernel crashed
 
-  if (wkup)
-    wakeup(vmebuf_chan);
+  if (vmtrace_proc) { // wakeup vmtrace
+    acquire(&vmtrace_proc->lock);
+    if (vmtrace_proc->chan == vmebuf_chan) {
+      vmtrace_proc->chan = 0;
+
+      if (vmtrace_proc->state == SLEEPING) {
+        vmtrace_proc->state = RUNNABLE;
+      }
+    }
+    release(&vmtrace_proc->lock);
+  }
 
   e->valid = 0;
   return 0;
@@ -240,33 +250,52 @@ void vmtrace_vmeinit(struct vm_event *e, uint64 range_start, uint64 range_end)
 }
 
 extern struct vm_event kernelvme;
+extern struct vm_event kernelprevvme;
 
-void vmtrace_mergeorsend(struct vm_event *current_event, uint64 new_range_start, uint64 new_range_end)
+static int causes_are_equal(struct vm_event *p, struct vm_event *c)
 {
-  if (!current_event->valid) {
-    vmtrace_vmeinit(current_event, new_range_start, new_range_end);
-  } else if (current_event->valid) {
-      if (current_event->range_end == new_range_start) { // merge
-        current_event->range_end = new_range_end;
-      } else { // merge impossible
-      if (&kernelvme == current_event) {
-        printk("sending event:");
-        vmtrace_printeventk(current_event);
-      }
+  if (p->cause_sp != c->cause_sp) {
+    return 0;
+  }
 
-      // the mappages can be called with a lock held
-      // on some process (allocproc -> proc_pagetable -> mappages). the pushevent function calls
-      // wakeup, which acquires the lock on every process.
-      // because of this, a double acquire happens and
-      // the kernel crashes. to prevent this, the wakeup is disabled
-      // for certain event causes (namely, FORK).
-      if (vmtrace_causestackcontains(current_event, FORK)) { // stop merging and send the event
-        vmtrace_pushevent(current_event, 0);
-      } else {
-        vmtrace_pushevent(current_event, 1);
-      } 
-
-      vmtrace_vmeinit(current_event, new_range_start, new_range_end);
+  for (int i = 0; i < c->cause_sp; i++) {
+    if (p->cause_stack[i] != c->cause_stack[i]) {
+      return 0;
     }
   }
+  
+  return 1;
+}
+
+void vmtrace_mergeorsend(uint64 new_range_start, uint64 new_range_end)
+{
+    struct vm_event *prev_event;
+    struct vm_event *current_event;
+    struct proc *p = myproc();
+
+    if (p == 0) {
+        prev_event = &kernelprevvme;
+        current_event = &kernelvme;
+    } else {
+        prev_event = &p->prev_event;
+        current_event = &p->current_event;
+    }
+
+    if (!prev_event->valid) {
+        *prev_event = *current_event;
+        vmtrace_vmeinit(prev_event, new_range_start, new_range_end);
+    } else if (prev_event->valid) {
+      if (prev_event->range_end == new_range_start && causes_are_equal(prev_event, current_event)) { // merge
+        prev_event->range_end = new_range_end;
+      } else { // merge impossible
+        if (prev_event == &kernelprevvme) {
+          vmtrace_printeventk(prev_event);
+        }
+
+        vmtrace_pushevent(prev_event);
+
+        *prev_event = *current_event;
+        vmtrace_vmeinit(prev_event, new_range_start, new_range_end);
+      }
+    }
 }
