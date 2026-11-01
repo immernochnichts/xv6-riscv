@@ -14,7 +14,8 @@ enum vm_event_cause
     MAPPAGES,
     KVMMAKE,
     KVMMAP,
-    MAPKSTACKS
+    MAPKSTACKS,
+    UVMCOPY
 };
 
 struct vm_event
@@ -25,6 +26,6 @@ struct vm_event
     int pid; // highest order bit in pid is indicating whether it's allocation (0) or deallocation (1)
     uint8 cause_stack[VM_EVENT_CAUSE_STACK_SIZE]; // (cause_number(s))
     uint8 cause_sp;
-    uint8 valid;
+    uint8 valid; // an event is valid when its ranges are set and it hasn't been sent yet
     uint8 error; // has error occured during a 'vm transaction'
 };

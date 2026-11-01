@@ -107,15 +107,19 @@ void vmtrace_printeventk(struct vm_event* e)
       break;
     case KVMMAKE:
       strncpy(&cause_string[cause_string_idx], "KVMMAKE", 7);
-      cause_string_idx += 8;
+      cause_string_idx += 7;
       break;
     case KVMMAP:
       strncpy(&cause_string[cause_string_idx], "KVMMAP", 6);
-      cause_string_idx += 8;
+      cause_string_idx += 6;
       break;
     case MAPKSTACKS:
       strncpy(&cause_string[cause_string_idx], "MAPKSTACKS", 10);
-      cause_string_idx += 8;
+      cause_string_idx += 10;
+      break;
+    case UVMCOPY:
+      strncpy(&cause_string[cause_string_idx], "UVMCOPY", 7);
+      cause_string_idx += 7;
       break;
     default:
       break;
@@ -288,14 +292,11 @@ void vmtrace_mergeorsend(uint64 new_range_start, uint64 new_range_end)
       if (prev_event->range_end == new_range_start && causes_are_equal(prev_event, current_event)) { // merge
         prev_event->range_end = new_range_end;
       } else { // merge impossible
-        if (prev_event == &kernelprevvme) {
-          vmtrace_printeventk(prev_event);
-        }
+        //if (prev_event == &kernelprevvme) {
+        vmtrace_printeventk(prev_event);
+        //}
 
         vmtrace_pushevent(prev_event);
-
-        *prev_event = *current_event;
-        vmtrace_vmeinit(prev_event, new_range_start, new_range_end);
       }
     }
 }

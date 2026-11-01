@@ -35,10 +35,7 @@ struct spinlock wait_lock;
 void
 proc_mapstacks(pagetable_t kpgtbl)
 {
-  #ifdef VMTRACEENABLE
-  int cause_pushed = 0;
-  cause_pushed = vmtrace_pushcause(&kernelvme, MAPKSTACKS);
-  #endif
+  VMTRACE_PROLOGUE_K(MAPKSTACKS)
 
   struct proc *p;
 
@@ -50,10 +47,7 @@ proc_mapstacks(pagetable_t kpgtbl)
     kvmmap(kpgtbl, va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
   }
 
-  #ifdef VMTRACEENABLE
-  if (cause_pushed)
-    vmtrace_popcause(&kernelvme);
-  #endif
+  VMTRACE_EPILOGUE_K
 }
 
 // initialize the proc table.
@@ -127,6 +121,8 @@ allocpid()
 static struct proc *
 allocproc(void)
 {
+  VMTRACE_PROLOGUE(ALLOCPROC)
+
   struct proc *p, *mp;
 
   for (p = proc; p < &proc[NPROC]; p++) {
@@ -137,6 +133,8 @@ allocproc(void)
       release(&p->lock);
     }
   }
+
+  VMTRACE_EPILOGUE_ERR
   return 0;
 
 found:
@@ -156,20 +154,16 @@ found:
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
     freeproc(p);
     release(&p->lock);
+    VMTRACE_EPILOGUE_ERR
     return 0;
   }
 
-  // #ifdef VMTRACEENABLE
-  // vmtrace_pushcause(&p->current_event, ALLOCPROC);
-  // #endif
   // An empty user page table.
   p->pagetable = proc_pagetable(p);
   if (p->pagetable == 0) {
     freeproc(p);
     release(&p->lock);
-    // #ifdef VMTRACEENABLE
-    // vmtrace_popcause(&p->current_event);
-    // #endif
+    VMTRACE_EPILOGUE_ERR
     return 0;
   }
 
@@ -179,6 +173,7 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  VMTRACE_EPILOGUE
   return p;
 }
 
@@ -208,24 +203,14 @@ freeproc(struct proc *p)
 pagetable_t
 proc_pagetable(struct proc *p)
 {
-  #ifdef VMTRACEENABLE
-  struct proc *mp = myproc();
-  int cause_pushed = 0;
-  if (mp)
-    cause_pushed = vmtrace_pushcause(&mp->current_event, PROCPGTBL);
-  #endif
+  VMTRACE_PROLOGUE(PROCPGTBL)
 
   pagetable_t pagetable;
 
   // An empty page table.
   pagetable = uvmcreate();
   if (pagetable == 0) {
-    #ifdef VMTRACEENABLE
-    if (cause_pushed)
-      vmtrace_popcause(&mp->current_event);
-    if (mp)
-      mp->current_event.error = 1;
-    #endif
+    VMTRACE_EPILOGUE_ERR
     return 0;
   }
 
@@ -236,12 +221,7 @@ proc_pagetable(struct proc *p)
   if (mappages(pagetable, TRAMPOLINE, PGSIZE, (uint64)trampoline,
                PTE_R | PTE_X) < 0) {
     uvmfree(pagetable, 0);
-    #ifdef VMTRACEENABLE
-    if (cause_pushed)
-      vmtrace_popcause(&mp->current_event);
-    if (mp)
-      mp->current_event.error = 1;
-    #endif
+    VMTRACE_EPILOGUE_ERR
     return 0;
   }
 
@@ -251,19 +231,11 @@ proc_pagetable(struct proc *p)
                PTE_R | PTE_W) < 0) {
     uvmunmap(pagetable, TRAMPOLINE, 1, 0);
     uvmfree(pagetable, 0);
-    #ifdef VMTRACEENABLE
-    if (cause_pushed)
-      vmtrace_popcause(&mp->current_event);
-    if (mp)
-      mp->current_event.error = 1;
-    #endif
+    VMTRACE_EPILOGUE_ERR
     return 0;
   }
 
-  #ifdef VMTRACEENABLE
-  if (cause_pushed)
-    vmtrace_popcause(&mp->current_event);
-  #endif
+  VMTRACE_EPILOGUE
   return pagetable;
 }
 
@@ -325,27 +297,12 @@ kfork(void)
   struct proc *np;
   struct proc *p = myproc();
 
-  #ifdef VMTRACEENABLE
-  int cause_pushed = 0;
-  if (!p->current_event.valid) {
-    p->current_event.timestamp = r_time();
-    cause_pushed = vmtrace_pushcause(&p->current_event, FORK);
-    p->current_event.error = 0;
-    p->current_event.valid = 1;
-  } else if (p->current_event.valid) {
-    cause_pushed = vmtrace_pushcause(&p->current_event, FORK);
-  }
-  #endif
+  VMTRACE_PROLOGUE(FORK)
 
   // Allocate process.
   if ((np = allocproc()) == 0) {
 
-    #ifdef VMTRACEENABLE
-    p->current_event.error = 1;
-    if (cause_pushed)
-      vmtrace_popcause(&p->current_event);
-    #endif
-
+    VMTRACE_EPILOGUE_ERR
     return -1;
   }
 
@@ -354,12 +311,7 @@ kfork(void)
     freeproc(np);
     release(&np->lock);
 
-    #ifdef VMTRACEENABLE
-    p->current_event.error = 1;
-    if (cause_pushed)
-      vmtrace_popcause(&p->current_event);
-    #endif
-
+    VMTRACE_EPILOGUE_ERR
     return -1;
   }
   np->sz = p->sz;
@@ -390,10 +342,7 @@ kfork(void)
   np->state = RUNNABLE;
   release(&np->lock);
 
-  #ifdef VMTRACEENABLE
-  if (cause_pushed)
-    vmtrace_popcause(&p->current_event);
-  #endif
+  VMTRACE_EPILOGUE
   return pid;
 }
 

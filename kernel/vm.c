@@ -28,26 +28,17 @@ extern char trampoline[]; // trampoline.S
 pagetable_t
 kvmmake(void)
 {
-  // printk("kvmmake kernelvme:");
-  // vmtrace_printeventk(&kernelvme);
-
   pagetable_t kpgtbl;
 
   kpgtbl = (pagetable_t)kalloc();
   memset(kpgtbl, 0, PGSIZE);
 
-  #ifdef VMTRACEENABLE
+  VMTRACE_PROLOGUE_K(KVMMAKE)
   kernelvme.pid = -1;
-  int cause_pushed = 0;
-  cause_pushed = vmtrace_pushcause(&kernelvme, KVMMAKE);
-  #endif
 
   // uart registers
   kvmmap(kpgtbl, UART0, UART0, PGSIZE, PTE_R | PTE_W);
   kvmmap(kpgtbl, UART1, UART1, PGSIZE, PTE_R | PTE_W);
-
-  //printk("kvmmake kernelvme 2:");
-  //vmtrace_printeventk(&kernelvme);
 
   // virtio mmio disk interface
   kvmmap(kpgtbl, VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
@@ -66,16 +57,10 @@ kvmmake(void)
   // the highest virtual address in the kernel.
   kvmmap(kpgtbl, TRAMPOLINE, (uint64)trampoline, PGSIZE, PTE_R | PTE_X);
 
-  //printk("kvmmake kernelvme before mapkstacks:");
-  vmtrace_printeventk(&kernelvme);
-
   // allocate and map a kernel stack for each process.
   proc_mapstacks(kpgtbl);
 
-  #ifdef VMTRACEENABLE
-  if (cause_pushed)
-    vmtrace_popcause(&kernelvme);
-  #endif
+  VMTRACE_EPILOGUE_K
 
   return kpgtbl;
 }
@@ -86,18 +71,12 @@ kvmmake(void)
 void
 kvmmap(pagetable_t kpgtbl, uint64 va, uint64 pa, uint64 sz, int perm)
 {
-  #ifdef VMTRACEENABLE
-  int cause_pushed = 0;
-  cause_pushed = vmtrace_pushcause(&kernelvme, KVMMAP);
-  #endif
+  VMTRACE_PROLOGUE_K(KVMMAP)
 
   if (mappages(kpgtbl, va, sz, pa, perm) != 0)
     panic("kvmmap");
 
-  #ifdef VMTRACEENABLE
-  if (cause_pushed)
-    vmtrace_popcause(&kernelvme);
-  #endif
+  VMTRACE_EPILOGUE_K
 }
 
 // Initialize the kernel_pagetable, shared by all CPUs.
@@ -364,6 +343,8 @@ uvmfree(pagetable_t pagetable, uint64 sz)
 int
 uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 {
+  VMTRACE_PROLOGUE(UVMCOPY)
+
   pte_t *pte;
   uint64 pa, i;
   uint flags;
@@ -384,9 +365,12 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
       goto err;
     }
   }
+
+  VMTRACE_EPILOGUE
   return 0;
 
 err:
+  VMTRACE_EPILOGUE_ERR
   uvmunmap(new, 0, i / PGSIZE, 1);
   return -1;
 }
