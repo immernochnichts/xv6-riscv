@@ -16,6 +16,9 @@ static struct ring_buf vmebuf;
 void* vmebuf_chan;
 struct proc *vmtrace_proc = 0;
 
+int event_id = 0;
+struct spinlock event_id_lock;
+
 // override the write() syscall to go here on major device 2
 int
 vmtracewrite(int user_src, uint64 src, int n)
@@ -48,6 +51,8 @@ vmtraceinit(void) // uartinit is called in consoleinit (console.c)
   initlock(&vmebuf.lock, "vmebuf");
 
   vmebuf_chan = &vmebuf;
+
+  initlock(&event_id_lock, "event_id");
 }
 
 int vmtrace_isbufempty()
@@ -63,7 +68,7 @@ void vmtrace_printeventk(struct vm_event* e)
   char cause_string[96];
   int cause_string_idx = 0;
 
-  printk("\n--vm_event--\ntstamp:%lu\nrange_start:\t0x%lx\nrange_end:\t0x%lx\npid:%d\n", e->timestamp, e->range_start, e->range_end, e->pid);
+  printk("\n--vm_event--\nid:%d\ntstamp:%lu\nrange_start:\t0x%lx\nrange_end:\t0x%lx\npid:%d\n", e->id, e->timestamp, e->range_start, e->range_end, e->pid);
 
   for (uint8 i = 0; i < e->cause_sp; i++)
   {
@@ -120,6 +125,18 @@ void vmtrace_printeventk(struct vm_event* e)
     case UVMCOPY:
       strncpy(&cause_string[cause_string_idx], "UVMCOPY", 7);
       cause_string_idx += 7;
+      break;
+    case UVMALLOC:
+      strncpy(&cause_string[cause_string_idx], "UVMALLOC", 8);
+      cause_string_idx += 8;
+      break;
+    case USERINIT:
+      strncpy(&cause_string[cause_string_idx], "UVMALLOC", 8);
+      cause_string_idx += 8;
+      break;
+    case GROWPROC:
+      strncpy(&cause_string[cause_string_idx], "GROWPROC", 8);
+      cause_string_idx += 8;
       break;
     default:
       break;
@@ -247,6 +264,7 @@ int vmtrace_causestackcontains(struct vm_event *e, uint8 cause)
 
 void vmtrace_vmeinit(struct vm_event *e, uint64 range_start, uint64 range_end)
 {
+  e->id = vmtrace_genid();
   e->timestamp = r_time();
   e->range_start = range_start;
   e->range_end = range_end;
@@ -256,35 +274,36 @@ void vmtrace_vmeinit(struct vm_event *e, uint64 range_start, uint64 range_end)
 extern struct vm_event kernelvme;
 extern struct vm_event kernelprevvme;
 
-static int causes_are_equal(struct vm_event *p, struct vm_event *c)
-{
-  if (p->cause_sp != c->cause_sp) {
-    return 0;
-  }
+// static int causes_are_equal(struct vm_event *p, struct vm_event *c)
+// {
+//   if (p->cause_sp != c->cause_sp) {
+//     return 0;
+//   }
 
-  for (int i = 0; i < c->cause_sp; i++) {
-    if (p->cause_stack[i] != c->cause_stack[i]) {
-      return 0;
-    }
-  }
+//   for (int i = 0; i < c->cause_sp; i++) {
+//     if (p->cause_stack[i] != c->cause_stack[i]) {
+//       return 0;
+//     }
+//   }
   
-  return 1;
-}
+//   return 1;
+// }
 
 void vmtrace_mergeorsend(uint64 new_range_start, uint64 new_range_end)
 {
-    struct vm_event *prev_event;
+    //struct vm_event *prev_event;
     struct vm_event *current_event;
     struct proc *p = myproc();
 
     if (p == 0) {
-        prev_event = &kernelprevvme;
+        //prev_event = &kernelprevvme;
         current_event = &kernelvme;
     } else {
-        prev_event = &p->prev_event;
+        //prev_event = &p->prev_event;
         current_event = &p->current_event;
     }
 
+    /* merging bullshit
     if (!prev_event->valid) {
         *prev_event = *current_event;
         vmtrace_vmeinit(prev_event, new_range_start, new_range_end);
@@ -293,10 +312,25 @@ void vmtrace_mergeorsend(uint64 new_range_start, uint64 new_range_end)
         prev_event->range_end = new_range_end;
       } else { // merge impossible
         //if (prev_event == &kernelprevvme) {
-        vmtrace_printeventk(prev_event);
+        //vmtrace_printeventk(prev_event);
         //}
 
         vmtrace_pushevent(prev_event);
       }
     }
+    */
+    vmtrace_vmeinit(current_event, new_range_start, new_range_end);
+    vmtrace_pushevent(current_event);
+}
+
+int vmtrace_genid()
+{
+  int id;
+
+  acquire(&event_id_lock);
+  id = event_id;
+  event_id++;
+  release(&event_id_lock);
+
+  return id;
 }

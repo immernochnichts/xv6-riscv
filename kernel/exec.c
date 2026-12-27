@@ -7,6 +7,10 @@
 #include "defs.h"
 #include "elf.h"
 
+#ifdef VMTRACEENABLE
+#include "vmtrace.h"
+#endif
+
 static int loadseg(pde_t *, uint64, struct inode *, uint, uint);
 
 // map ELF permissions to PTE permission bits.
@@ -27,6 +31,8 @@ flags2perm(int flags)
 int
 kexec(char *path, char **argv)
 {
+  VMTRACE_PROLOGUE(EXEC)
+
   char *s, *last;
   int i, off;
   uint64 argc, sz = 0, sp, ustack[MAXARG], stackbase;
@@ -41,6 +47,7 @@ kexec(char *path, char **argv)
   // Open the executable file.
   if ((ip = namei(path)) == 0) {
     end_op();
+    VMTRACE_EPILOGUE_ERR
     return -1;
   }
   ilock(ip);
@@ -137,6 +144,7 @@ kexec(char *path, char **argv)
   p->trapframe->sp = sp;         // initial stack pointer
   proc_freepagetable(oldpagetable, oldsz);
 
+  VMTRACE_EPILOGUE
   return argc; // this ends up in a0, the first argument to main(argc, argv)
 
 bad:
@@ -146,6 +154,7 @@ bad:
     iunlockput(ip);
     end_op();
   }
+  VMTRACE_EPILOGUE_ERR
   return -1;
 }
 

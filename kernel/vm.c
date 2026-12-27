@@ -262,17 +262,22 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
 uint64
 uvmalloc(pagetable_t pagetable, uint64 oldsz, uint64 newsz, int xperm)
 {
+  VMTRACE_PROLOGUE(UVMALLOC)
+
   char *mem;
   uint64 a;
 
-  if (newsz < oldsz)
+  if (newsz < oldsz) {
+    VMTRACE_EPILOGUE
     return oldsz;
+  }
 
   oldsz = PGROUNDUP(oldsz);
   for (a = oldsz; a < newsz; a += PGSIZE) {
     mem = kalloc();
     if (mem == 0) {
       uvmdealloc(pagetable, a, oldsz);
+      VMTRACE_EPILOGUE_ERR
       return 0;
     }
     memset(mem, 0, PGSIZE);
@@ -280,9 +285,12 @@ uvmalloc(pagetable_t pagetable, uint64 oldsz, uint64 newsz, int xperm)
         0) {
       kfree(mem);
       uvmdealloc(pagetable, a, oldsz);
+      VMTRACE_EPILOGUE_ERR
       return 0;
     }
   }
+
+  VMTRACE_EPILOGUE
   return newsz;
 }
 

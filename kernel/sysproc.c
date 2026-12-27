@@ -44,24 +44,32 @@ sys_sbrk(void)
   int t;
   int n;
 
+  VMTRACE_PROLOGUE(SBRK)
+
   argint(0, &n);
   argint(1, &t);
   addr = myproc()->sz;
 
   if (t == SBRK_EAGER || n < 0) {
     if (growproc(n) < 0) {
+      VMTRACE_EPILOGUE_ERR
       return -1;
     }
   } else {
     // Lazily allocate memory for this process: increase its memory
     // size but don't allocate memory. If the processes uses the
     // memory, vmfault() will allocate it.
-    if (addr + n < addr)
+    if (addr + n < addr) {
+      VMTRACE_EPILOGUE_ERR
       return -1;
-    if (addr + n > TRAPFRAME)
+    }
+    if (addr + n > TRAPFRAME) {
+      VMTRACE_EPILOGUE_ERR
       return -1;
+    }
     myproc()->sz += n;
   }
+  VMTRACE_EPILOGUE
   return addr;
 }
 

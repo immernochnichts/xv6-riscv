@@ -184,7 +184,7 @@ QEMUOPTS += -global virtio-mmio.force-legacy=false
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0 -monitor none
 QEMUOPTS += -serial stdio
-QEMUOPTS += -serial tcp:127.0.0.1:50000,server=on,wait=off # second uart. requires QEMU ver 9.1 and above
+QEMUOPTS += -serial tcp:127.0.0.1:4444,server=on,wait=on # second uart. requires QEMU ver 9.1 and above
 
 qemu: check-qemu-version $K/kernel fs.img
 	$(QEMU) $(QEMUOPTS)

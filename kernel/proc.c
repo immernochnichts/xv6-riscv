@@ -63,10 +63,10 @@ procinit(void)
     p->state = UNUSED;
     p->kstack = KSTACK((int)(p - proc));
 
-    #ifdef VMTRACEENABLE
-    p->current_event.valid = 0;
-    p->current_event.cause_sp = 0;
-    #endif
+    // #ifdef VMTRACEENABLE
+    // p->current_event.valid = 0;
+    // p->current_event.cause_sp = 0;
+    // #endif
   }
 }
 
@@ -141,9 +141,11 @@ found:
   p->pid = allocpid();
 
   #ifdef VMTRACEENABLE
+  p->current_event.pid = p->pid; // set event's pid for the new process
+
   if ((mp = myproc()) != 0) {
     if (vmtrace_causestackcontains(&mp->current_event, FORK)) { // if coming from fork, set the current event's pid to child's pid to create vm events on behalf of child
-      mp->current_event.pid = p->pid;
+      mp->current_event.pid = p->pid; // are we restoring the pid back to parent's though?
     }
   }
   #endif
@@ -253,6 +255,8 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
 void
 userinit(void)
 {
+  VMTRACE_PROLOGUE_K(USERINIT)
+
   struct proc *p;
 
   p = allocproc();
@@ -263,6 +267,8 @@ userinit(void)
   p->state = RUNNABLE;
 
   release(&p->lock);
+
+  VMTRACE_EPILOGUE_K
 }
 
 // Grow or shrink user memory by n bytes.
@@ -270,21 +276,26 @@ userinit(void)
 int
 growproc(int n)
 {
+  VMTRACE_PROLOGUE(GROWPROC)
+
   uint64 sz;
   struct proc *p = myproc();
 
   sz = p->sz;
   if (n > 0) {
     if (sz + n > TRAPFRAME) {
+      VMTRACE_EPILOGUE_ERR
       return -1;
     }
     if ((sz = uvmalloc(p->pagetable, sz, sz + n, PTE_W)) == 0) {
+      VMTRACE_EPILOGUE_ERR
       return -1;
     }
   } else if (n < 0) {
     sz = uvmdealloc(p->pagetable, sz, sz + n);
   }
   p->sz = sz;
+  VMTRACE_EPILOGUE
   return 0;
 }
 
@@ -300,8 +311,9 @@ kfork(void)
   VMTRACE_PROLOGUE(FORK)
 
   // Allocate process.
-  if ((np = allocproc()) == 0) {
+  if ((np = allocproc()) == 0) { // allocproc changes current_event's pid to child's
 
+    p->current_event.pid = p->pid; // restore the pid to parent's
     VMTRACE_EPILOGUE_ERR
     return -1;
   }
@@ -311,6 +323,7 @@ kfork(void)
     freeproc(np);
     release(&np->lock);
 
+    p->current_event.pid = p->pid;
     VMTRACE_EPILOGUE_ERR
     return -1;
   }
@@ -342,6 +355,7 @@ kfork(void)
   np->state = RUNNABLE;
   release(&np->lock);
 
+  p->current_event.pid = p->pid;
   VMTRACE_EPILOGUE
   return pid;
 }
